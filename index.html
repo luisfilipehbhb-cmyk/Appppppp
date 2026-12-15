@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Meu YouTube</title>
+<style>
+  :root { --bg:#0f0f0f; --card:#1c1c1c; --txt:#f1f1f1; --mut:#aaa; --red:#ff0033; }
+  * { box-sizing:border-box; margin:0; }
+  body { background:var(--bg); color:var(--txt); font-family:system-ui,sans-serif; padding-bottom:env(safe-area-inset-bottom); }
+  header { position:sticky; top:0; z-index:5; background:var(--bg); padding:10px 12px; padding-top:max(10px,env(safe-area-inset-top)); display:flex; gap:8px; align-items:center; }
+  .logo { font-weight:800; font-size:18px; cursor:pointer; white-space:nowrap; }
+  .logo span { color:var(--red); }
+  header input { flex:1; min-width:0; padding:10px 14px; border-radius:20px; border:1px solid #333; background:var(--card); color:var(--txt); font-size:16px; }
+  header button { padding:10px 14px; border:0; border-radius:20px; background:#333; color:#fff; font-size:16px; cursor:pointer; }
+  .chips { display:flex; gap:8px; overflow-x:auto; padding:0 12px 10px; scrollbar-width:none; }
+  .chips::-webkit-scrollbar { display:none; }
+  .chip { flex:none; padding:7px 14px; border-radius:8px; background:#272727; color:#fff; border:0; font-size:14px; cursor:pointer; }
+  .chip.on { background:#fff; color:#000; }
+  main { padding:0 12px 20px; }
+  .title { font-size:15px; color:var(--mut); margin:4px 0 10px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(260px,1fr)); gap:16px; }
+  .card { cursor:pointer; }
+  .card img { width:100%; aspect-ratio:16/9; object-fit:cover; border-radius:12px; background:#222; display:block; }
+  .card .t { font-size:15px; font-weight:600; margin-top:8px; line-height:1.3; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .card .c { font-size:13px; color:var(--mut); margin-top:3px; }
+  .more { display:block; margin:20px auto; padding:12px 24px; border:0; border-radius:10px; background:#333; color:#fff; font-size:15px; cursor:pointer; }
+  .watch { display:none; }
+  .player { position:relative; width:100%; aspect-ratio:16/9; background:#000; border-radius:12px; overflow:hidden; }
+  .player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .wt { font-size:17px; font-weight:700; margin:12px 0 4px; }
+  .back { background:#333; color:#fff; border:0; border-radius:8px; padding:8px 14px; margin-bottom:10px; cursor:pointer; font-size:14px; }
+  .box { max-width:480px; margin:30px auto; background:var(--card); padding:18px; border-radius:14px; font-size:14px; line-height:1.5; }
+  .box input { width:100%; margin:10px 0; padding:12px; border-radius:10px; border:1px solid #333; background:#111; color:#fff; font-size:15px; }
+  .box button { padding:11px 18px; border:0; border-radius:10px; background:var(--red); color:#fff; font-weight:600; font-size:15px; cursor:pointer; margin-right:6px; }
+  .box ol { padding-left:20px; margin:8px 0; color:var(--mut); }
+  .err { color:#ff6b6b; margin:10px 0; font-size:14px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo" id="logo"><span>▶</span> Meu YT</div>
+  <input id="q" type="search" placeholder="Pesquisar" enterkeyhint="search">
+  <button id="s">🔍</button>
+  <button id="cfg" title="Chave da API">⚙</button>
+</header>
+<div class="chips" id="chips"></div>
+
+<main>
+  <div id="home">
+    <div class="title" id="ttl"></div>
+    <div class="err" id="err" style="display:none"></div>
+    <div class="grid" id="grid"></div>
+    <button class="more" id="more" style="display:none">Carregar mais</button>
+  </div>
+
+  <div class="watch" id="watch">
+    <button class="back" id="back">← Voltar</button>
+    <div class="player" id="player"></div>
+    <div class="wt" id="wt"></div>
+    <div class="card"><div class="c" id="wc"></div></div>
+    <button class="back" id="yt" style="margin-top:12px;background:#ff0033">Abrir no YouTube</button>
+  </div>
+
+  <div class="box" id="setup" style="display:none">
+    <b>Configurar busca (uma vez só)</b>
+    <p>Para buscar vídeos, o app precisa de uma chave gratuita da API do YouTube:</p>
+    <ol>
+      <li>Acesse console.cloud.google.com e crie um projeto</li>
+      <li>Ative a "YouTube Data API v3"</li>
+      <li>Em Credenciais, crie uma "Chave de API"</li>
+    </ol>
+    <input id="key" type="text" placeholder="Cole a chave aqui" autocomplete="off">
+    <button id="saveKey">Salvar</button>
+    <button id="cancelKey" style="background:#333">Cancelar</button>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const API = 'https://www.googleapis.com/youtube/v3';
+const CATS = ['Em alta','Música','Esportes','Muay Thai','Treino','Anatomia','Jogos','Notícias'];
+let KEY = ''; try { KEY = localStorage.getItem('yt_key') || ''; } catch(e) {}
+let mode = 'home', query = '', token = '', cat = 'Em alta';
+
+const esc = s => { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; };
+
+function drawChips() {
+  $('chips').innerHTML = '';
+  CATS.forEach(c => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (c === cat ? ' on' : '');
+    b.textContent = c;
+    b.onclick = () => { cat = c; $('q').value = ''; c === 'Em alta' ? loadHome() : search(c); drawChips(); };
+    $('chips').appendChild(b);
+  });
+}
+
+function showView(v) {
+  $('home').style.display = v === 'home' ? 'block' : 'none';
+  $('watch').style.display = v === 'watch' ? 'block' : 'none';
+  $('setup').style.display = v === 'setup' ? 'block' : 'none';
+  $('chips').style.display = v === 'home' ? 'flex' : 'none';
+  if (v !== 'watch') $('player').innerHTML = '';
+}
+
+function needKey() {
+  if (KEY) return false;
+  $('key').value = '';
+  showView('setup');
+  return true;
+}
+
+async function call(path, params) {
+  const u = new URL(API + path);
+  Object.entries({ ...params, key: KEY }).forEach(([k, v]) => v && u.searchParams.set(k, v));
+  const r = await fetch(u);
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error?.message || 'Erro na API');
+  return j;
+}
+
+function addCards(items) {
+  items.forEach(v => {
+    const id = typeof v.id === 'string' ? v.id : v.id.videoId;
+    if (!id) return;
+    const sn = v.snippet;
+    const d = document.createElement('div');
+    d.className = 'card';
+    const th = sn.thumbnails.medium || sn.thumbnails.default;
+    d.innerHTML = '<img loading="lazy" src="' + th.url + '" alt=""><div class="t">' + esc(sn.title) + '</div><div class="c">' + esc(sn.channelTitle) + '</div>';
+    d.onclick = () => watch(id, sn.title, sn.channelTitle);
+    $('grid').appendChild(d);
+  });
+}
+
+async function run(reset) {
+  $('err').style.display = 'none';
+  if (reset) { $('grid').innerHTML = ''; token = ''; }
+  try {
+    let j;
+    if (mode === 'home') {
+      j = await call('/videos', { part:'snippet', chart:'mostPopular', regionCode:'BR', maxResults:24, pageToken:token });
+    } else {
+      j = await call('/search', { part:'snippet', type:'video', q:query, maxResults:24, regionCode:'BR', relevanceLanguage:'pt', safeSearch:'moderate', pageToken:token });
+    }
+    addCards(j.items || []);
+    token = j.nextPageToken || '';
+    $('more').style.display = token ? 'block' : 'none';
+  } catch (e) {
+    $('err').textContent = e.message + ' — toque em ⚙ para trocar a chave.';
+    $('err').style.display = 'block';
+  }
+}
+
+function loadHome() {
+  if (needKey()) return;
+  mode = 'home'; showView('home');
+  $('ttl').textContent = 'Em alta no Brasil';
+  run(true);
+}
+
+function search(q) {
+  q = (q || '').trim(); if (!q) return;
+  if (needKey()) return;
+  mode = 'search'; query = q; showView('home');
+  $('ttl').textContent = 'Resultados para "' + q + '"';
+  run(true);
+}
+
+function watch(id, title, ch) {
+  showView('watch');
+  $('player').innerHTML = '<iframe src="https://www.youtube-nocookie.com/embed/' + id + '?autoplay=1&rel=0" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>';
+  $('wt').textContent = title;
+  $('wc').textContent = ch;
+  $('yt').onclick = () => window.open('https://www.youtube.com/watch?v=' + id, '_blank');
+  window.scrollTo(0, 0);
+}
+
+$('s').onclick = () => { cat = ''; drawChips(); search($('q').value); };
+$('q').addEventListener('keydown', e => { if (e.key === 'Enter') { cat = ''; drawChips(); search($('q').value); } });
+$('logo').onclick = () => { cat = 'Em alta'; $('q').value = ''; drawChips(); loadHome(); };
+$('more').onclick = () => run(false);
+$('back').onclick = () => showView('home');
+$('cfg').onclick = () => { $('key').value = KEY; showView('setup'); };
+$('cancelKey').onclick = () => KEY ? showView('home') : null;
+$('saveKey').onclick = () => {
+  const k = $('key').value.trim(); if (!k) return;
+  KEY = k; try { localStorage.setItem('yt_key', k); } catch(e) {}
+  loadHome();
+};
+
+drawChips();
+loadHome();
+</script>
+</body>
+</html>
